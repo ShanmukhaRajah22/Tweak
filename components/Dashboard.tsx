@@ -1,5 +1,5 @@
 "use client";
-import { Copy, Check, X, History, RotateCcw, Trash2, ChevronDown, ChevronUp } from "lucide-react";
+import { Copy, Check, X, History, RotateCcw, Trash2, ChevronDown, ChevronUp, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
@@ -251,6 +251,53 @@ export default function Dashboard() {
     }
   };
 
+  const downloadResult = (format: "txt" | "md" | "json" = "txt") => {
+    if (!fullTextRef.current) return;
+
+    const input = textRef.current?.value ?? "";
+    const timestamp = new Date().toISOString().split("T")[0];
+    const mode = result ? "refine" : "grammar";
+
+    let content: string;
+    let mimeType: string;
+    let extension: string;
+
+    if (format === "json") {
+      content = JSON.stringify(
+        {
+          input,
+          output: fullTextRef.current,
+          tone,
+          type,
+          length,
+          mode,
+          timestamp: new Date().toISOString(),
+        },
+        null,
+        2
+      );
+      mimeType = "application/json";
+      extension = "json";
+    } else if (format === "md") {
+      content = `# Tweak Result\n\n**Mode:** ${mode}\n**Date:** ${timestamp}\n\n## Input\n\n${input}\n\n## Output\n\n${fullTextRef.current}`;
+      mimeType = "text/markdown";
+      extension = "md";
+    } else {
+      content = fullTextRef.current;
+      mimeType = "text/plain";
+      extension = "txt";
+    }
+
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `tweak-${mode}-${timestamp}.${extension}`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Downloaded as .${extension}`);
+  };
+
   return (
     <>
       <Navbar />
@@ -317,31 +364,44 @@ export default function Dashboard() {
               ref={resultRef}
               className={`relative min-h-30 w-full rounded-md border border-border/60 bg-white/70 backdrop-blur-sm px-2 py-2 pr-10 text-sm text-foreground md:text-xs/relaxed dark:border-input dark:bg-input/30 dark:backdrop-blur-none scrollbar-none whitespace-pre-wrap mb-20 ${isClearing ? "animate-slide-up-fade" : "animate-slide-down-fade"}`}
             >
-              {copy && !isClearing && (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  onClick={() => {
-                    copyResult();
-                    setCopy(false);
-                    setTimeout(() => setCopy(true), 2000);
-                  }}
-                  title="Copy to clipboard"
-                  className="absolute top-2 right-2 h-7 w-7 transition-all duration-200 active:scale-90 cursor-pointer"
-                >
-                  <Copy size={14} />
-                </Button>
-              )}
-              {!copy && !isTyping && !isClearing && result && (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  disabled
-                  className="absolute top-2 right-2 h-7 w-7 text-primary"
-                >
-                  <Check size={14} />
-                </Button>
-              )}
+              <div className="absolute top-2 right-2 flex items-center gap-1">
+                {copy && !isClearing && (
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={() => {
+                      copyResult();
+                      setCopy(false);
+                      setTimeout(() => setCopy(true), 2000);
+                    }}
+                    title="Copy to clipboard (⌘⇧C)"
+                    className="h-7 w-7 transition-all duration-200 active:scale-90 cursor-pointer"
+                  >
+                    <Copy size={14} />
+                  </Button>
+                )}
+                {!copy && !isTyping && !isClearing && result && (
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    disabled
+                    className="h-7 w-7 text-primary"
+                  >
+                    <Check size={14} />
+                  </Button>
+                )}
+                {!isClearing && result && (
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={() => downloadResult("txt")}
+                    title="Download as .txt"
+                    className="h-7 w-7 transition-all duration-200 active:scale-90 cursor-pointer"
+                  >
+                    <Download size={14} />
+                  </Button>
+                )}
+              </div>
               {displayedText}
               {isTyping && (
                 <span className="inline-block w-0.5 h-4 bg-foreground ml-0.5 animate-pulse align-text-bottom" />

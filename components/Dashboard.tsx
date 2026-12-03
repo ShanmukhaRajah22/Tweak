@@ -7,7 +7,8 @@ import { Navbar } from "@/components/Navbar";
 import ToneSelector from "@/components/ToneSelector";
 import TypeSelector from "@/components/TypeSelector";
 import LengthSelector from "@/components/LengthSelector";
-import { grammarPrompt, refinePrompt } from "../app/utils/prompt";
+import LanguageSelector from "@/components/LanguageSelector";
+import { grammarPrompt, refinePrompt, summarizePrompt, translatePrompt } from "../app/utils/prompt";
 import { useRef, useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 
@@ -18,7 +19,8 @@ interface HistoryItem {
   tone: string | null;
   type: string | null;
   length: string | null;
-  mode: "grammar" | "refine";
+  language: string | null;
+  mode: "grammar" | "refine" | "summarize" | "translate";
   timestamp: number;
 }
 
@@ -48,6 +50,8 @@ export default function Dashboard() {
   const [tone, setTone] = useState<string | null>(null);
   const [length, setLength] = useState<string | null>(null);
   const [type, setType] = useState<string | null>(null);
+  const [language, setLanguage] = useState<string | null>("Spanish");
+  const [mode, setMode] = useState<"grammar" | "refine" | "summarize" | "translate">("refine");
   const [result, setResult] = useState<string | null>(null);
   const [displayedText, setDisplayedText] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -136,7 +140,7 @@ export default function Dashboard() {
     return () => clearInterval(interval);
   }, [isTyping]);
 
-  const refineText = async (promptType: "grammar" | "refine") => {
+  const refineText = async (promptType: "grammar" | "refine" | "summarize" | "translate") => {
     try {
       if (loading) return;
 
@@ -155,17 +159,41 @@ export default function Dashboard() {
         return;
       }
 
-      const prompt =
-        promptType === "grammar"
-          ? grammarPrompt({
-              text: input,
-            })
-          : refinePrompt({
-              text: input,
-              tone: tone,
-              postType: type,
-              length: length,
-            });
+      let prompt: string;
+
+      switch (promptType) {
+        case "grammar":
+          prompt = grammarPrompt({ text: input });
+          break;
+        case "refine":
+          prompt = refinePrompt({
+            text: input,
+            tone: tone,
+            postType: type,
+            length: length,
+          });
+          break;
+        case "summarize":
+          prompt = summarizePrompt({
+            text: input,
+            length: length,
+          });
+          break;
+        case "translate":
+          prompt = translatePrompt({
+            text: input,
+            targetLanguage: language || "Spanish",
+            tone: tone,
+          });
+          break;
+        default:
+          prompt = refinePrompt({
+            text: input,
+            tone: tone,
+            postType: type,
+            length: length,
+          });
+      }
 
       setLoading(true);
 
@@ -239,14 +267,16 @@ export default function Dashboard() {
   };
 
   const refineTextWithHistory = useCallback(
-    async (promptType: "grammar" | "refine") => {
+    async (promptType: "grammar" | "refine" | "summarize" | "translate") => {
       const input = textRef.current?.value ?? "";
       if (!input.trim()) {
-        toast.info(
-          promptType === "grammar"
-            ? "Paste some text for grammar correction."
-            : "Paste some text for refining.",
-        );
+        const messages: Record<string, string> = {
+          grammar: "Paste some text for grammar correction.",
+          refine: "Paste some text for refining.",
+          summarize: "Paste some text to summarize.",
+          translate: "Paste some text to translate.",
+        };
+        toast.info(messages[promptType]);
         return;
       }
 
@@ -260,11 +290,12 @@ export default function Dashboard() {
           tone,
           type,
           length,
+          language,
           mode: promptType,
         });
       }
     },
-    [refineText, addToHistory, tone, type, length]
+    [refineText, addToHistory, tone, type, length, language]
   );
 
   const copyResult = () => {
@@ -380,12 +411,15 @@ export default function Dashboard() {
             </Button>
           </div>
           <div className="flex flex-col md:flex-row items-center justify-center w-full gap-2 md:gap-1.5">
-            <div className="flex items-center justify-center w-full md:auto gap-1.5">
+            <div className="flex items-center justify-center w-full md:auto gap-1.5 flex-wrap">
               <TypeSelector value={type} setValue={setType} />
               <ToneSelector value={tone} setValue={setTone} />
               <LengthSelector value={length} setValue={setLength} />
+              {mode === "translate" && (
+                <LanguageSelector value={language} setValue={setLanguage} />
+              )}
             </div>
-            <div className="flex items-center justify-center w-full md:w-auto gap-1.5">
+            <div className="flex items-center justify-center w-full md:w-auto gap-1.5 flex-wrap">
               <Button
                 disabled={loading}
                 onClick={() => refineTextWithHistory("grammar")}
@@ -403,6 +437,24 @@ export default function Dashboard() {
                 className="min-w-20 flex-1 md:flex-none"
               >
                 {loading ? <Spinner /> : "Refine"}
+              </Button>
+              <Button
+                disabled={loading}
+                onClick={() => refineTextWithHistory("summarize")}
+                variant={"outline"}
+                size={"lg"}
+                className="min-w-24 flex-1 md:flex-none"
+              >
+                {loading ? <Spinner /> : "Summarize"}
+              </Button>
+              <Button
+                disabled={loading}
+                onClick={() => refineTextWithHistory("translate")}
+                variant={"outline"}
+                size={"lg"}
+                className="min-w-24 flex-1 md:flex-none"
+              >
+                {loading ? <Spinner /> : "Translate"}
               </Button>
             </div>
           </div>

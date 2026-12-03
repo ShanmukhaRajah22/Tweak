@@ -66,3 +66,56 @@ ${text}
 
 `;
 }
+
+export const summarizePrompt = ({ text, length }: {
+  text: string;
+  length: string | null;
+}) => `
+You are an expert summarization assistant.
+
+Your task is to create a clear, concise summary of the provided text.
+
+Instructions:
+- Extract the key points and main ideas
+- Preserve the original meaning and important details
+- Write in a clear, professional tone
+- Use bullet points or short paragraphs for readability
+- Do not add information not present in the original text
+${
+  length === "shorter"
+    ? "- Make the summary very brief (2-3 sentences or 3-5 bullet points)"
+    : length === "longer"
+    ? "- Provide a comprehensive summary with more detail and context"
+    : "- Provide a balanced summary covering all main points"
+}
+
+Text:
+
+${text}
+
+`;
+
+export const translatePrompt = ({ text, targetLanguage, tone }: {
+  text: string;
+  targetLanguage: string;
+  tone: string | null;
+}) => `
+You are an expert translator.
+
+Your task is to translate the provided text into ${targetLanguage}.
+
+Instructions:
+- Translate accurately while preserving the original meaning
+- Maintain the tone and style of the original text
+${
+  tone
+    ? `- Use a ${tone} tone in the translation`
+    : ""
+}
+- Return only the translated text without explanations
+
+Text:
+
+${text}
+
+`;

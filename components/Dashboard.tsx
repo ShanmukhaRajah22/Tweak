@@ -1,5 +1,5 @@
 "use client";
-import { Copy, Check, X } from "lucide-react";
+import { Copy, Check, X, History, RotateCcw, Trash2, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
@@ -12,6 +12,39 @@ import { useRef, useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { toast } from "sonner";
 
+interface HistoryItem {
+  id: string;
+  input: string;
+  output: string;
+  tone: string | null;
+  type: string | null;
+  length: string | null;
+  mode: "grammar" | "refine";
+  timestamp: number;
+}
+
+const HISTORY_KEY = "tweak-history";
+const MAX_HISTORY_ITEMS = 20;
+
+function loadHistory(): HistoryItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const stored = localStorage.getItem(HISTORY_KEY);
+    return stored ? JSON.parse(stored) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(history: HistoryItem[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  } catch {
+    // Ignore quota exceeded errors
+  }
+}
+
 export default function Dashboard() {
   const [tone, setTone] = useState<string | null>(null);
   const [length, setLength] = useState<string | null>(null);
@@ -22,6 +55,8 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(false);
   const [copy, setCopy] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
+  const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory());
+  const [showHistory, setShowHistory] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const fullTextRef = useRef<string>("");
@@ -32,6 +67,41 @@ export default function Dashboard() {
     setIsTyping(true);
     setResult(text);
   }, []);
+
+  const addToHistory = useCallback(
+    (item: Omit<HistoryItem, "id" | "timestamp">) => {
+      const newItem: HistoryItem = {
+        ...item,
+        id: crypto.randomUUID(),
+        timestamp: Date.now(),
+      };
+      setHistory((prev) => {
+        const updated = [newItem, ...prev].slice(0, MAX_HISTORY_ITEMS);
+        saveHistory(updated);
+        return updated;
+      });
+    },
+    []
+  );
+
+  const clearHistory = useCallback(() => {
+    setHistory([]);
+    saveHistory([]);
+    toast.success("History cleared");
+  }, []);
+
+  const restoreHistoryItem = useCallback(
+    (item: HistoryItem) => {
+      if (textRef.current) {
+        textRef.current.value = item.input;
+      }
+      setType(item.type);
+      setTone(item.tone);
+      setLength(item.length);
+      startTypewriter(item.output);
+    },
+    []
+  );
 
   useEffect(() => {
     if (!isTyping) return;
@@ -121,6 +191,35 @@ export default function Dashboard() {
     }
   };
 
+  const refineTextWithHistory = useCallback(
+    async (promptType: "grammar" | "refine") => {
+      const input = textRef.current?.value ?? "";
+      if (!input.trim()) {
+        toast.info(
+          promptType === "grammar"
+            ? "Paste some text for grammar correction."
+            : "Paste some text for refining.",
+        );
+        return;
+      }
+
+      await refineText(promptType);
+
+      // Add to history after successful refinement
+      if (fullTextRef.current && textRef.current) {
+        addToHistory({
+          input: textRef.current.value,
+          output: fullTextRef.current,
+          tone,
+          type,
+          length,
+          mode: promptType,
+        });
+      }
+    },
+    [refineText, addToHistory, tone, type, length]
+  );
+
   const copyResult = () => {
     if (!fullTextRef.current) return;
     navigator.clipboard.writeText(fullTextRef.current);
@@ -195,7 +294,7 @@ export default function Dashboard() {
             <div className="flex items-center justify-center w-full md:w-auto gap-1.5">
               <Button
                 disabled={loading}
-                onClick={() => refineText("grammar")}
+                onClick={() => refineTextWithHistory("grammar")}
                 variant={"default"}
                 size={"lg"}
                 className="min-w-35 flex-1 md:flex-none"
@@ -204,7 +303,7 @@ export default function Dashboard() {
               </Button>
               <Button
                 disabled={loading}
-                onClick={() => refineText("refine")}
+                onClick={() => refineTextWithHistory("refine")}
                 variant={"default"}
                 size={"lg"}
                 className="min-w-20 flex-1 md:flex-none"
@@ -246,6 +345,72 @@ export default function Dashboard() {
               {displayedText}
               {isTyping && (
                 <span className="inline-block w-0.5 h-4 bg-foreground ml-0.5 animate-pulse align-text-bottom" />
+              )}
+            </div>
+          )}
+
+          {/* History Panel */}
+          {history.length > 0 && (
+            <div className="w-full animate-slide-down-fade">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowHistory(!showHistory)}
+                className="w-full justify-between"
+              >
+                <span className="flex items-center gap-2">
+                  <History className="h-4 w-4" />
+                  History ({history.length})
+                </span>
+                {showHistory ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </Button>
+              {showHistory && (
+                <div className="w-full max-h-60 overflow-y-auto rounded-md border border-border/60 bg-white/70 backdrop-blur-sm p-2 dark:border-input dark:bg-input/30 dark:backdrop-blur-none">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs text-muted-foreground">Click to restore</span>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={clearHistory}
+                      className="text-destructive hover:text-destructive"
+                    >
+                      <Trash2 className="h-3 w-3 mr-1" />
+                      Clear
+                    </Button>
+                  </div>
+                  <ul className="space-y-1">
+                    {history.map((item) => (
+                      <li key={item.id} className="group">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="w-full justify-start text-left p-2 hover:bg-accent transition-colors"
+                          onClick={() => restoreHistoryItem(item)}
+                        >
+                          <div className="flex items-center justify-between w-full">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span className="text-xs font-medium text-foreground truncate">
+                                {item.mode === "grammar" ? "✏️ Grammar" : "✨ Refine"}
+                              </span>
+                              <span className="text-xs text-muted-foreground hidden sm:inline">
+                                • {new Date(item.timestamp).toLocaleString()}
+                              </span>
+                            </div>
+                            <RotateCcw className="h-3 w-3 text-muted-foreground group-hover:text-foreground transition-colors" />
+                          </div>
+                          <div className="mt-1 text-xs text-muted-foreground line-clamp-1">
+                            {item.input.slice(0, 80)}{item.input.length > 80 ? "..." : ""}
+                          </div>
+                          <div className="flex items-center gap-1 mt-1 text-[10px] text-muted-foreground">
+                            {item.tone && <span className="px-1.5 py-0.5 rounded bg-muted">{item.tone}</span>}
+                            {item.type && <span className="px-1.5 py-0.5 rounded bg-muted">{item.type}</span>}
+                            {item.length && <span className="px-1.5 py-0.5 rounded bg-muted">{item.length}</span>}
+                          </div>
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
           )}

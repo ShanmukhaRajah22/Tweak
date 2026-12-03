@@ -9,7 +9,6 @@ import TypeSelector from "@/components/TypeSelector";
 import LengthSelector from "@/components/LengthSelector";
 import { grammarPrompt, refinePrompt } from "../app/utils/prompt";
 import { useRef, useState, useEffect, useCallback } from "react";
-import axios from "axios";
 import { toast } from "sonner";
 
 interface HistoryItem {
@@ -170,23 +169,71 @@ export default function Dashboard() {
 
       setLoading(true);
 
-      const response = await axios.post<{ text: string }>("/api/refine", {
-        prompt,
+      const response = await fetch("/api/refine", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, stream: true }),
       });
-      startTypewriter(response.data.text);
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || "Failed to refine text");
+      }
+
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      let fullText = "";
+
+      if (reader) {
+        setDisplayedText("");
+        setIsTyping(true);
+        setCopy(false);
+
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            const chunk = decoder.decode(value, { stream: true });
+            const lines = chunk.split("\n").filter((line) => line.trim());
+
+            for (const line of lines) {
+              if (line.startsWith("data: ")) {
+                const data = line.slice(6);
+                if (data === "[DONE]") {
+                  setIsTyping(false);
+                  setLoading(false);
+                  setCopy(true);
+                  fullTextRef.current = fullText;
+                  setResult(fullText);
+                  break;
+                }
+                try {
+                  const parsed = JSON.parse(data);
+                  if (parsed.text) {
+                    fullText += parsed.text;
+                    setDisplayedText(fullText);
+                  }
+                } catch {
+                  // Ignore parse errors
+                }
+              }
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
     } catch (error) {
       setLoading(false);
-      if (axios.isAxiosError(error)) {
-        if (error.response?.status === 429) {
-          toast.error("Free plan limit reached.", {
-            description:
-              "You can refine up to 5 texts per minute. Please wait a moment before trying again.",
-          });
-        } else {
-          toast.error("Something went wrong!");
-        }
+      const err = error as { response?: { status?: number }; status?: number };
+      if (err.response?.status === 429 || err.status === 429) {
+        toast.error("Free plan limit reached.", {
+          description:
+            "You can refine up to 5 texts per minute. Please wait a moment before trying again.",
+        });
       } else {
-        toast.error("Unexpected error!");
+        toast.error("Something went wrong!");
       }
     }
   };

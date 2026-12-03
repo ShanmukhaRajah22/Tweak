@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { refineText } from "@/app/services/aiService";
+import { refineText, refineTextStream } from "@/app/services/aiService";
 import { rateLimit } from "@/app/utils/rateLimit";
 
 export async function POST(req: NextRequest) {
@@ -10,7 +10,39 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { prompt } = await req.json();
+    const { prompt, stream } = await req.json();
+
+    if (stream) {
+      const streamResponse = await refineTextStream(prompt);
+
+      // Create a readable stream for the response
+      const encoder = new TextEncoder();
+      const readable = new ReadableStream({
+        async start(controller) {
+          try {
+            for await (const chunk of streamResponse) {
+              const content = chunk.choices[0]?.delta?.content || "";
+              if (content) {
+                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ text: content })}\n\n`));
+              }
+            }
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            controller.close();
+          } catch (error) {
+            console.error("Stream error:", error);
+            controller.error(error);
+          }
+        },
+      });
+
+      return new Response(readable, {
+        headers: {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        },
+      });
+    }
 
     const text = await refineText(prompt);
 
